@@ -3,6 +3,8 @@ package com.animefire.km.ui
 import android.app.Activity
 import android.content.Context
 import android.content.ContextWrapper
+import android.os.Handler
+import android.os.Looper
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -13,16 +15,12 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
 import com.animefire.km.data.AppSettings
-import com.unity3d.mediation.LevelPlay
-import com.unity3d.mediation.LevelPlayAdError
-import com.unity3d.mediation.LevelPlayAdInfo
-import com.unity3d.mediation.LevelPlayConfiguration
-import com.unity3d.mediation.LevelPlayInitError
-import com.unity3d.mediation.LevelPlayInitListener
-import com.unity3d.mediation.LevelPlayInitRequest
-import com.unity3d.mediation.rewarded.LevelPlayReward
-import com.unity3d.mediation.rewarded.LevelPlayRewardedAd
-import com.unity3d.mediation.rewarded.LevelPlayRewardedAdListener
+import com.startapp.sdk.adsbase.Ad
+import com.startapp.sdk.adsbase.StartAppAd
+import com.startapp.sdk.adsbase.StartAppSDK
+import com.startapp.sdk.adsbase.adlisteners.AdDisplayListener
+import com.startapp.sdk.adsbase.adlisteners.AdEventListener
+import com.startapp.sdk.adsbase.adlisteners.VideoListener
 
 /** Ad prompt before the 1st, 6th, 11th… new episode/chapter since the app was opened. */
 private object AdState { val seen = HashMap<String, MutableSet<String>>() }
@@ -31,122 +29,126 @@ private tailrec fun Context.activity(): Activity? =
     this as? Activity ?: (this as? ContextWrapper)?.baseContext?.activity()
 
 /**
- * LevelPlay rewarded ads. Ads are voluntary support only; they never gate access to the episode.
- * rads_game holds the LevelPlay App Key, rads_unit holds the LevelPlay rewarded Ad Unit ID.
- * All functions are called on the main thread, and LevelPlay delivers its callbacks there.
+ * Start.io rewarded video. Ads are voluntary support only; they never gate access to the episode.
+ * rads_game holds the Start.io App ID, rads_test turns on test ads.
+ * All functions are called on the main thread.
  */
 private object Rewarded {
-    private class Request(val activity: Activity, val fail: (String) -> Unit, val done: () -> Unit)
+    private class Request(val activity: Activity, val fail: () -> Unit, val done: () -> Unit)
+
+    private const val TIMEOUT_MS = 20_000L
+    private val handler = Handler(Looper.getMainLooper())
+    private val timeout = Runnable { fail() }
 
     private var initialized = false
     private var initializing = false
     private var loading = false
-    private var ad: LevelPlayRewardedAd? = null
-    private var unit = ""
+    private var ad: StartAppAd? = null
     private var pending: Request? = null   // the user tapped the button and is waiting
     private var showing: Request? = null
 
     fun preload(activity: Activity, st: AppSettings) {
         try {
             if (initialized) {
-                load(st.adsPlacement)
+                load(activity)
                 return
             }
             if (initializing) return
             initializing = true
-            val request = LevelPlayInitRequest.Builder(st.adsGame).build()
-            LevelPlay.init(activity.applicationContext, request, object : LevelPlayInitListener {
-                override fun onInitSuccess(configuration: LevelPlayConfiguration) {
-                    initializing = false
-                    initialized = true
-                    load(st.adsPlacement)
+            StartAppAd.disableSplash()
+            StartAppSDK.setTestAdsEnabled(st.adsTest)
+            StartAppSDK.initParams(activity.applicationContext, st.adsGame.trim())
+                .setReturnAdsEnabled(false)
+                .setCallback {
+                    handler.post {
+                        initializing = false
+                        initialized = true
+                        load(activity)
+                    }
                 }
-
-                override fun onInitFailed(error: LevelPlayInitError) {
-                    initializing = false
-                    fail("init: $error")
-                }
-            })
+                .init()
         } catch (e: Exception) {
             initializing = false
-            fail("init: ${e.message}")
+            fail()
         }
     }
 
-    fun show(activity: Activity, st: AppSettings, fail: (String) -> Unit, done: () -> Unit) {
+    fun show(activity: Activity, st: AppSettings, fail: () -> Unit, done: () -> Unit) {
+        cancel()
         pending = Request(activity, fail, done)
+        handler.postDelayed(timeout, TIMEOUT_MS)
         preload(activity, st)
         showIfReady()
     }
 
     fun cancel() {
+        handler.removeCallbacks(timeout)
         pending = null
     }
 
-    private fun load(adUnit: String) {
-        if (ad == null || unit != adUnit) {
-            unit = adUnit
-            loading = false
-            ad = LevelPlayRewardedAd(adUnit).also { it.setListener(listener) }
-        }
-        val current = ad ?: return
-        if (current.isAdReady()) {
+    private fun load(activity: Activity) {
+        if (activity.isFinishing || activity.isDestroyed) return
+        if (ad?.isReady == true) {
             showIfReady()
-        } else if (!loading) {
-            loading = true
-            current.loadAd()
+            return
         }
+        if (loading) return
+        loading = true
+        // A Start.io ad object can be shown only once, so every load uses a new one.
+        val next = StartAppAd(activity)
+        ad = next
+        next.loadAd(StartAppAd.AdMode.REWARDED_VIDEO, object : AdEventListener {
+            override fun onReceiveAd(received: Ad) {
+                loading = false
+                showIfReady()
+            }
+
+            override fun onFailedToReceiveAd(failed: Ad?) {
+                loading = false
+                ad = null
+                fail()
+            }
+        })
     }
 
     private fun showIfReady() {
         val request = pending ?: return
         val current = ad ?: return
-        if (!current.isAdReady()) return
-        pending = null
+        if (!current.isReady) return
+        cancel()
+        ad = null
         if (request.activity.isFinishing || request.activity.isDestroyed) return
         showing = request
         try {
-            current.showAd(request.activity)
+            // Required for rewarded video. The episode opens on close, completed or not.
+            current.setVideoListener(VideoListener { })
+            val shown = current.showAd(object : AdDisplayListener {
+                override fun adDisplayed(displayed: Ad?) = Unit
+                override fun adClicked(clicked: Ad?) = Unit
+                override fun adHidden(hidden: Ad?) {
+                    val finished = showing
+                    showing = null
+                    finished?.done?.invoke()
+                }
+
+                override fun adNotDisplayed(notShown: Ad?) = showFailed()
+            })
+            if (!shown) showFailed()
         } catch (e: Exception) {
-            showing = null
-            request.fail("show: ${e.message}")
+            showFailed()
         }
     }
 
-    private fun fail(message: String) {
+    private fun showFailed() {
+        val request = showing
+        showing = null
+        request?.fail?.invoke()
+    }
+
+    private fun fail() {
         val request = pending ?: return
-        pending = null
-        request.fail(message)
-    }
-
-    private val listener = object : LevelPlayRewardedAdListener {
-        override fun onAdLoaded(adInfo: LevelPlayAdInfo) {
-            loading = false
-            showIfReady()
-        }
-
-        override fun onAdLoadFailed(error: LevelPlayAdError) {
-            loading = false
-            fail("load: $error")
-        }
-
-        override fun onAdDisplayed(adInfo: LevelPlayAdInfo) = Unit
-        override fun onAdClicked(adInfo: LevelPlayAdInfo) = Unit
-        override fun onAdInfoChanged(adInfo: LevelPlayAdInfo) = Unit
-        override fun onAdRewarded(reward: LevelPlayReward, adInfo: LevelPlayAdInfo) = Unit
-
-        override fun onAdDisplayFailed(error: LevelPlayAdError, adInfo: LevelPlayAdInfo) {
-            val request = showing
-            showing = null
-            request?.fail?.invoke("show: $error")
-        }
-
-        // The episode is available whether or not the ad was completed.
-        override fun onAdClosed(adInfo: LevelPlayAdInfo) {
-            val request = showing
-            showing = null
-            request?.done?.invoke()
-        }
+        cancel()
+        request.fail()
     }
 }
 
@@ -156,7 +158,7 @@ fun AdGate(st: AppSettings, kind: String, key: String, content: @Composable () -
     val seen = AdState.seen.getOrPut(kind) { mutableSetOf() }
     var allowed by remember(key) { mutableStateOf(false) }
     var loading by remember(key) { mutableStateOf(false) }
-    val due = st.adsOn && st.adsGame.isNotBlank() && st.adsPlacement.isNotBlank() && activity != null && key !in seen && seen.size % 5 == 0
+    val due = st.adsOn && st.adsGame.isNotBlank() && activity != null && key !in seen && seen.size % 5 == 0
 
     if (allowed || !due) {
         SideEffect {
@@ -167,7 +169,7 @@ fun AdGate(st: AppSettings, kind: String, key: String, content: @Composable () -
         return
     }
 
-    var error by remember(key) { mutableStateOf<String?>(null) }
+    var error by remember(key) { mutableStateOf(false) }
     DisposableEffect(key) {
         Rewarded.preload(activity!!, st)
         onDispose { Rewarded.cancel() }
@@ -195,9 +197,9 @@ fun AdGate(st: AppSettings, kind: String, key: String, content: @Composable () -
                         Modifier.padding(top = 12.dp).size(160.dp)
                     )
                 }
-                error?.let {
+                if (error) {
                     Text(
-                        "تعذّر عرض الإعلان\n$it",
+                        "تعذّر عرض الإعلان",
                         Modifier.padding(top = 12.dp),
                         color = MaterialTheme.colorScheme.error,
                         textAlign = TextAlign.Center
@@ -209,8 +211,8 @@ fun AdGate(st: AppSettings, kind: String, key: String, content: @Composable () -
                     modifier = Modifier.fillMaxWidth(),
                     onClick = {
                         loading = true
-                        error = null
-                        Rewarded.show(activity!!, st, { loading = false; error = it }) {
+                        error = false
+                        Rewarded.show(activity!!, st, { loading = false; error = true }) {
                             loading = false
                             seen.add(key)
                             allowed = true
@@ -223,7 +225,7 @@ fun AdGate(st: AppSettings, kind: String, key: String, content: @Composable () -
                     onClick = { skip() },
                     modifier = Modifier.fillMaxWidth()
                 ) {
-                    Text(if (error == null) "إلغاء" else "متابعة بدون إعلان")
+                    Text(if (error) "متابعة بدون إعلان" else "إلغاء")
                 }
             }
         },

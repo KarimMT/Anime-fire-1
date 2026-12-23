@@ -79,9 +79,8 @@ dependencies {
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
     implementation("org.jsoup:jsoup:1.17.2")
     implementation("io.coil-kt:coil-compose:2.7.0")
-    // LevelPlay mediation + Unity Ads adapter (the adapter bundles the Unity Ads SDK)
-    implementation("com.unity3d.ads-mediation:mediation-sdk:9.6.1")
-    implementation("com.unity3d.ads-mediation:unityads-adapter:5.17.0")
+    // Start.io ads
+    implementation("com.startapp:inapp-sdk:5.+")
     implementation("com.google.android.gms:play-services-ads-identifier:18.1.0")
     val media3 = "1.4.1"
     implementation("androidx.media3:media3-exoplayer:$media3")
