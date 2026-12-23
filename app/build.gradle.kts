@@ -80,7 +80,7 @@ dependencies {
     implementation("org.jsoup:jsoup:1.17.2")
     implementation("io.coil-kt:coil-compose:2.7.0")
     // Start.io ads
-    implementation("com.startapp:inapp-sdk:5.+")
+    implementation("com.startapp:inapp-sdk:5.3.0")
     implementation("com.google.android.gms:play-services-ads-identifier:18.1.0")
     val media3 = "1.4.1"
     implementation("androidx.media3:media3-exoplayer:$media3")
