@@ -77,17 +77,9 @@ fun DownloadSheet(vm: AppViewModel, a: Content, e: Episode, onDismiss: () -> Uni
     val af = LocalAf.current
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
-    // download links of this episode from the supported sites (Anime4up ...), fetched when the sheet opens
-    val siteDl by produceState<List<Source>>(emptyList(), a.id, e.id) {
-        val names = buildList {
-            add(a.titleEn); add(a.titleJa); add(a.titleAr)
-            addAll(vm.repo.a3.altNames[a.id].orEmpty())
-        }.map { it.trim() }.filter { it.isNotEmpty() }.distinct()
-        value = runCatching { SiteSources.find(names, if (a.isMovie) 0 else e.number) }.getOrNull()?.downloads.orEmpty()
-    }
-    val list = remember(a, e, siteDl) {
+    val list = remember(a, e) {
         val seen = HashSet<String>()
-        (e.downloads + e.sources.filter { it.dl && it.type != "external" } + siteDl)
+        (e.downloads + e.sources.filter { it.dl && it.type != "external" })
             .filter { safeUrl(it.url).isNotEmpty() && seen.add(it.url) }
     }
     var busy by remember { mutableStateOf(-1) }
@@ -219,7 +211,7 @@ fun DownloadSheet(vm: AppViewModel, a: Content, e: Episode, onDismiss: () -> Uni
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text(
-                        pickedQ?.label ?: downloadLabel(s, idx),
+                        pickedQ?.label ?: serverLabel(s, idx),
                         color = af.mu, fontSize = 13.sp,
                     )
                     // internal
@@ -266,7 +258,7 @@ fun DownloadSheet(vm: AppViewModel, a: Content, e: Episode, onDismiss: () -> Uni
             if (list.isEmpty()) EmptyBox("لا توجد روابط تحميل لهذه الحلقة")
             list.forEachIndexed { i, s ->
                 Row(Modifier.fillMaxWidth().padding(vertical = 4.dp).clip(RoundedCornerShape(12.dp)).background(af.s2).padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Text(downloadLabel(s, i), Modifier.weight(1f))
+                    Text(serverLabel(s, i), Modifier.weight(1f))
                     if (busy == i) CircularProgressIndicator(Modifier.size(22.dp), strokeWidth = 2.dp) else
                         FilledTonalButton(enabled = busy < 0, onClick = { adFor = i }) {
                             Icon(Icons.Rounded.Download, null, Modifier.size(18.dp)); Spacer(Modifier.width(4.dp)); Text("تحميل")

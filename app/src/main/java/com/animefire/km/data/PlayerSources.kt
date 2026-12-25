@@ -1,6 +1,6 @@
 package com.animefire.km.data
 
-// Embedded-player extraction (anime3rb player page -> stream sources).
+// Embedded-player extraction, adapted from aenima's Anime3rbParse.playerUrl()/sources() (GPL-3.0).
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject

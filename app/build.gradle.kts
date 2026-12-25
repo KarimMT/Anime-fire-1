@@ -8,14 +8,13 @@ plugins {
 android {
     namespace = "com.animefire.km"
     compileSdk = 35
-    buildToolsVersion = "35.0.0"
 
     defaultConfig {
         applicationId = "com.animefire.km"
         minSdk = 24
         targetSdk = 35
-        versionCode = 3
-        versionName = "1.2"
+        versionCode = 2
+        versionName = "1.1"
         // Keep only the app's languages: drops the dozens of translations bundled by GMS/AppCompat/Material (smaller APK).
         resourceConfigurations += listOf("ar", "en")
         val dbUrl = System.getenv("AF_DB_URL")?.trim()?.trimEnd('/')?.takeIf { it.isNotEmpty() }
@@ -23,7 +22,7 @@ android {
         buildConfigField("String", "DB_URL", "\"$dbUrl\"")
     }
 
-    // Release signing: supplied through environment variables at build time. Nothing is hardcoded.
+    // Release signing: supply these via environment variables / CI secrets. Nothing is hardcoded.
     val ksPath = System.getenv("AF_KEYSTORE_PATH")
     signingConfigs {
         if (ksPath != null) {

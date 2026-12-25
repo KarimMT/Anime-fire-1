@@ -1,7 +1,7 @@
 package com.animefire.km.data
 
-// Parallel ranged downloader: parts survive network errors, a changed file size discards stale parts,
-// HTML error pages are rejected and a stale 416 no longer blocks retries.
+// Ported from aenima's ParallelDownloader (GPL-3.0). Fixes: parts survive network errors, a changed file size
+// discards stale parts, HTML error pages are rejected, a stale 416 no longer blocks retries.
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
