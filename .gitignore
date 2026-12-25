@@ -10,3 +10,4 @@ local.properties
 google-services.json
 admin*.html
 *.zip
+.kotlin/

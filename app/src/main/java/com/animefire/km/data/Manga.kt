@@ -1,6 +1,6 @@
 package com.animefire.km.data
 
-// 3asq source adapted from the aenima project (GPL-3.0).
+// 3asq manga source.
 import android.content.Context
 import android.text.Html
 import androidx.datastore.preferences.core.edit

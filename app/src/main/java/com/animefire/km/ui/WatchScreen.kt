@@ -81,14 +81,22 @@ fun WatchScreen(vm: AppViewModel, type: String, cid: String, eid: String, go: (S
                 com.animefire.km.data.Source("محمّل (بدون إنترنت)", android.net.Uri.fromFile(it).toString(), "direct", "", false)
             }
         }
+        val names = remember(a) {
+            buildList {
+                add(a.titleEn); add(a.titleJa); add(a.titleAr)
+                addAll(vm.repo.a3.altNames[a.id].orEmpty())   // every alternative name, so a romaji/English title matches
+            }.map { it.trim() }.filter { it.isNotEmpty() }.distinct()
+        }
         val found by produceState<com.animefire.km.data.SiteSources.Found?>(null, cid, ep.id) {
-            value = com.animefire.km.data.SiteSources.find(listOf(a.titleEn, a.titleJa, a.titleAr), if (mv) 0 else ep.number)
+            value = com.animefire.km.data.SiteSources.find(names, if (mv) 0 else ep.number)
         }
         val base = listOfNotNull(localSrc) +
             (s0 + ep.downloads.filter { safeUrl(it.url).isNotEmpty() && srcKind(it) in listOf("video", "hls", "dash") && s0.none { x -> x.url == it.url } })
                 .sortedByDescending { qualityRank(it) }  // best quality first (stable: equal quality keeps the admin's order)
-        // site results are appended after the existing servers so the selected index never shifts
-        val servers = (base + found?.sources.orEmpty().sortedByDescending { qualityRank(it) }).distinctBy { it.url }
+        // site results are appended after the existing servers so the selected index never shifts;
+        // best quality first, and servers that play in-app before the ones that only open in a browser
+        val site = found?.sources.orEmpty().sortedByDescending { qualityRank(it) }
+        val servers = (base + site.sortedBy { if (it.type == "external") 1 else 0 }).distinctBy { it.url }
         val route = { e: Episode -> if (mv) "watch/movie/$cid/m" else "watch/anime/$cid/${e.id}" }
 
         var cur by remember(cid, eid) { mutableStateOf((user.server[cid + eid] ?: 0).coerceIn(0, (servers.size - 1).coerceAtLeast(0))) }

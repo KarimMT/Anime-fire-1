@@ -2,7 +2,7 @@ package com.animefire.km.data
 
 import kotlinx.serialization.Serializable
 
-// Set with the AF_DB_URL environment variable / CI secret (see README). Never commit the real address.
+// Set with the AF_DB_URL environment variable at build time (see README). Never hardcode the real address.
 const val DB_URL = com.animefire.km.BuildConfig.DB_URL
 const val APP_VERSION = 1 // compared with "upd_version" from the admin panel (same as the original app)
 

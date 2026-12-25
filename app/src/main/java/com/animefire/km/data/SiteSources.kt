@@ -7,13 +7,13 @@ import org.jsoup.Jsoup
 import org.jsoup.nodes.Document
 import java.util.concurrent.TimeUnit
 
-/** WitAnime + Anime4up lookup, ported from the CloudStream providers in arprov (Anime4upProvider.kt). */
+/** Episode links from WitAnime and Anime4up, looked up by title + episode number once an episode is opened. */
 object SiteSources {
     private const val WIT = "https://witanime.site"
-    private const val A4U = "https://w1.anime4up.rest"
     private const val UA = "Mozilla/5.0 (Linux; Android 14; Mobile) AppleWebKit/537.36 Chrome/124.0 Mobile Safari/537.36"
 
-    data class Found(val sources: List<Source>, val failed: List<String>)
+    /** [sources] are the watch servers, [downloads] the download links of the same episode. */
+    data class Found(val sources: List<Source>, val failed: List<String>, val downloads: List<Source> = emptyList())
 
     private val cache = HashMap<String, Pair<Long, Found>>()
     private val jar = object : CookieJar {
@@ -67,9 +67,9 @@ object SiteSources {
         return Source("$site · $host" + if (quality.isEmpty()) "" else " · $quality", url, type, quality, dl)
     }
 
-    private fun witanime(titles: List<String>, n: Int): List<Source> {
-        val anime = findAnime(titles) { doc("$WIT/browse?search=$it") } ?: return emptyList()
-        val ep = findEpisode(doc(anime), "a[href*=/watch/]", n) ?: return emptyList()
+    private fun witanime(titles: List<String>, n: Int): Found {
+        val anime = findAnime(titles) { doc("$WIT/browse?search=$it") } ?: return Found(emptyList(), emptyList())
+        val ep = findEpisode(doc(anime), "a[href*=/watch/]", n) ?: return Found(emptyList(), emptyList())
         val page = doc(ep)
         val h = mapOf(
             "X-CSRF-TOKEN" to page.select("meta[name=csrf-token]").attr("content"),
@@ -93,37 +93,29 @@ object SiteSources {
                 }
             }
         }
-        return out
+        return Found(out.filter { !it.dl }.distinctBy { it.url }, emptyList(), out.filter { it.dl }.distinctBy { it.url })
     }
 
-    private fun anime4up(titles: List<String>, n: Int): List<Source> {
-        val anime = findAnime(titles) { doc("$A4U/?search_param=animes&s=$it") } ?: return emptyList()
-        val ep = findEpisode(doc(anime), "#episodesList a[href*=/episode/], .episodes-list a, .DivEpisodesList a, div.anime-card-poster a", n)
-            ?: return emptyList()
-        val page = doc(ep)
-        val links = (page.select("[data-watch],[data-embed]").map { it.attr("data-watch").ifBlank { it.attr("data-embed") } } +
-            page.select("iframe[src]").map { it.attr("abs:src") }).filter { it.startsWith("http") }.distinct()
-        return links.map { link ->
-            val stream = if (Extractors.isPage(link)) null else runCatching {
-                Regex("""(?:let|const|var)\s+streamUrl\s*=\s*["']([^"']+)["']""").find(text(link, ep))?.groupValues?.get(1)
-            }.getOrNull()
-            if (stream == null) source("Anime4up", link, "", false) else {
-                Extractors.putHeaders(stream, mapOf("Referer" to link))
-                Source("Anime4up HLS", stream, "hls", "", false)
-            }
-        }
+    /** Anime4up: the anime is matched by name, then the episode's watch servers and download links are fetched. */
+    private suspend fun anime4up(titles: List<String>, n: Int): Found {
+        val links = Anime4up.linksFor(titles, n)
+        return Found(links.watch, emptyList(), links.downloads)
     }
 
     /** Both sites run in parallel; one failing never hides the other's results. */
     suspend fun find(titles: List<String>, episode: Int): Found = withContext(Dispatchers.IO) {
-        val names = titles.filter { it.isNotBlank() }.distinct()
+        val names = titles.filter { it.isNotBlank() }.map { it.trim() }.distinct()
         val key = names.joinToString() + "#" + episode
         synchronized(cache) { cache[key] }?.takeIf { System.currentTimeMillis() - it.first < 600_000 }?.let { return@withContext it.second }
-        val results = listOf("WitAnime" to ::witanime, "Anime4up" to ::anime4up)
-            .map { (site, f) -> async { site to runCatching { f(names, episode) } } }.awaitAll()
+        val sites: List<Pair<String, suspend (List<String>, Int) -> Found>> = listOf(
+            "WitAnime" to { t, n -> withContext(Dispatchers.IO) { witanime(t, n) } },
+            "Anime4up" to { t, n -> anime4up(t, n) },
+        )
+        val results = sites.map { (site, f) -> async { site to runCatching { f(names, episode) } } }.awaitAll()
         val found = Found(
-            results.flatMap { it.second.getOrDefault(emptyList()) }.distinctBy { it.url },
-            results.filter { it.second.isFailure }.map { it.first },
+            sources = results.flatMap { it.second.getOrNull()?.sources.orEmpty() }.distinctBy { it.url },
+            failed = results.filter { it.second.isFailure }.map { it.first },
+            downloads = results.flatMap { it.second.getOrNull()?.downloads.orEmpty() }.distinctBy { it.url },
         )
         if (found.failed.isEmpty()) synchronized(cache) { cache[key] = System.currentTimeMillis() to found }
         found

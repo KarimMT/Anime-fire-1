@@ -1,6 +1,6 @@
 package com.animefire.km.data
 
-// anime3rb JSON API reader, adapted from the aenima project (GPL-3.0).
+// anime3rb JSON API reader (catalogue, search, episodes).
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay

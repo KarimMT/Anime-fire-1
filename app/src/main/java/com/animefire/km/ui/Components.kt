@@ -151,9 +151,16 @@ fun qualityRank(sv: com.animefire.km.data.Source): Int {
     }
 }
 
-/** What a server is called: its quality number only, or its order when the quality is unknown. */
+/** What a server is called: its quality number, or its name (site · host) when the quality is unknown. */
 fun serverLabel(sv: com.animefire.km.data.Source, index: Int): String =
-    qualityRank(sv).let { if (it > 0) "$it" else "سيرفر ${index + 1}" }
+    qualityRank(sv).let { if (it > 0) "$it" else sv.name.trim().ifEmpty { "سيرفر ${index + 1}" } }
+
+/** Download row label: quality + server name, so several servers of the same quality can be told apart. */
+fun downloadLabel(sv: com.animefire.km.data.Source, index: Int): String {
+    val q = qualityRank(sv).let { if (it > 0) "$it" else "" }
+    val n = sv.name.trim()
+    return listOf(q, n).filter { it.isNotEmpty() }.joinToString(" · ").ifEmpty { "سيرفر ${index + 1}" }
+}
 
 @Composable
 fun ServerCard(index: Int, sv: com.animefire.km.data.Source, selected: Boolean, modifier: Modifier = Modifier, onClick: () -> Unit) {

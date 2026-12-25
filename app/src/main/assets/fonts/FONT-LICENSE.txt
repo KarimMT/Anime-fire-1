@@ -1,2 +1,0 @@
-AppFont-Regular.ttf is DejaVu Sans Book (Regular) (Bitstream Vera / DejaVu free license, https://dejavu-fonts.github.io/License.html).
-Free to use, embed and redistribute. Upright (no slant), Regular, with full Arabic + Latin coverage.
